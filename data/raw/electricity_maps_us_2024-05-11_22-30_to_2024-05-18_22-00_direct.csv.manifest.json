@@ -1,0 +1,79 @@
+{
+  "provider": "Electricity Maps",
+  "endpoint": "https://api.electricitymaps.com/v4/carbon-intensity/past-range",
+  "api_version": "v4",
+  "retrieved_at_utc": "2026-11-13T18:50:35.437288+00:00",
+  "zones": [
+    "US-CAL-CISO",
+    "US-TEX-ERCO",
+    "US-MIDA-PJM"
+  ],
+  "requested_start_utc": "2024-05-11T22:30:00+00:00",
+  "requested_end_utc": "2024-05-18T22:00:00+00:00",
+  "temporal_granularity": "15_minutes",
+  "emission_factor_type": "direct",
+  "flow_traced": true,
+  "row_count": 2010,
+  "output_file": "data/raw/electricity_maps_us_2024-05-11_22-30_to_2024-05-18_22-00_direct.csv",
+  "notes": "Verify returned per-row factor, flow-tracing, estimation flags, and API/account terms before research use.",
+  "sha256": "4ecfe0dd251ac70e060cb128f4ff48080155b805e9fe0c236ce4086b1ea55dbb",
+  "validation": {
+    "US-CAL-CISO": {
+      "rows": 670,
+      "start_utc": "2024-05-11T22:30:00+00:00",
+      "end_utc": "2024-05-18T21:45:00+00:00",
+      "unique_interval_seconds": [
+        900.0
+      ],
+      "duplicate_timestamps": 0,
+      "factor_types": [
+        "direct"
+      ],
+      "flow_traced_values": [
+        true
+      ],
+      "estimated_rows": 0,
+      "missing_intensity": 0,
+      "intensity_min": 26.0,
+      "intensity_max": 192.0
+    },
+    "US-MIDA-PJM": {
+      "rows": 670,
+      "start_utc": "2024-05-11T22:30:00+00:00",
+      "end_utc": "2024-05-18T21:45:00+00:00",
+      "unique_interval_seconds": [
+        900.0
+      ],
+      "duplicate_timestamps": 0,
+      "factor_types": [
+        "direct"
+      ],
+      "flow_traced_values": [
+        true
+      ],
+      "estimated_rows": 0,
+      "missing_intensity": 0,
+      "intensity_min": 264.0,
+      "intensity_max": 342.0
+    },
+    "US-TEX-ERCO": {
+      "rows": 670,
+      "start_utc": "2024-05-11T22:30:00+00:00",
+      "end_utc": "2024-05-18T21:45:00+00:00",
+      "unique_interval_seconds": [
+        900.0
+      ],
+      "duplicate_timestamps": 0,
+      "factor_types": [
+        "direct"
+      ],
+      "flow_traced_values": [
+        true
+      ],
+      "estimated_rows": 0,
+      "missing_intensity": 0,
+      "intensity_min": 173.0,
+      "intensity_max": 444.0
+    }
+  }
+}
