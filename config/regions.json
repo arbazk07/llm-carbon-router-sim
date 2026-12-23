@@ -1,0 +1,43 @@
+{
+  "slo_ms": 7400,
+  "weights": {
+    "carbon": 0.50,
+    "latency": 0.30,
+    "queue": 0.20
+  },
+  "regions": [
+    {
+      "region": "region_alpha",
+      "zone": "US-CAL-CISO",
+      "rtt_ms": 38,
+      "workers": 4,
+      "prefill_ms_per_token": 0.045,
+      "decode_ms_per_token": 17.0,
+      "energy_kwh_per_1k_input_tokens": 0.000012,
+      "energy_kwh_per_1k_output_tokens": 0.00018,
+      "max_predicted_wait_ms": 15000
+    },
+    {
+      "region": "region_beta",
+      "zone": "US-TEX-ERCO",
+      "rtt_ms": 66,
+      "workers": 4,
+      "prefill_ms_per_token": 0.050,
+      "decode_ms_per_token": 19.0,
+      "energy_kwh_per_1k_input_tokens": 0.000011,
+      "energy_kwh_per_1k_output_tokens": 0.00017,
+      "max_predicted_wait_ms": 15000
+    },
+    {
+      "region": "region_gamma",
+      "zone": "US-MIDA-PJM",
+      "rtt_ms": 82,
+      "workers": 6,
+      "prefill_ms_per_token": 0.042,
+      "decode_ms_per_token": 16.0,
+      "energy_kwh_per_1k_input_tokens": 0.000013,
+      "energy_kwh_per_1k_output_tokens": 0.00019,
+      "max_predicted_wait_ms": 15000
+    }
+  ]
+}
