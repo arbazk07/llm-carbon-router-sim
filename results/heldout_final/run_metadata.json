@@ -1,0 +1,39 @@
+{
+  "request_source": "data/processed/requests_evaluation_windows_v2.csv",
+  "carbon_source": "data/raw/electricity_maps_us_2024-05-11_22-30_to_2024-05-18_22-00_direct.csv",
+  "config": "config/regions.json",
+  "staleness_minutes": [
+    0,
+    15,
+    60,
+    180
+  ],
+  "load_factors": [
+    0.05,
+    0.1,
+    0.16
+  ],
+  "seeds": [
+    7,
+    21,
+    42
+  ],
+  "policies": [
+    "round_robin",
+    "latency_first",
+    "queue_first",
+    "carbon_first",
+    "carbon_first_slo",
+    "weighted_hybrid",
+    "constrained_hybrid",
+    "hybrid_no_carbon",
+    "hybrid_no_queue",
+    "hybrid_no_latency_guard",
+    "hybrid_uniform_energy"
+  ],
+  "request_level_compression": "gzip",
+  "run_label": "held_out_evaluation",
+  "warning": "Estimated compute-only operational CO2e. Energy coefficients and service times must be calibrated or reported as assumptions. Network energy and embodied carbon are excluded.",
+  "summary_rebuilt_from_request_logs_utc": "2026-11-14T15:44:25.010259+00:00",
+  "summary_rebuild_note": "Added energy, median latency, RTT/service decomposition, P95 queue wait, and throughput. Window throughput uses the 60-second warmup boundary divided by load factor; request-level outcomes were unchanged."
+}
