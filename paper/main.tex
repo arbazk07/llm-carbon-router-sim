@@ -1,0 +1,234 @@
+\documentclass[pdflatex,twocolumn,iicol,sn-mathphys-num]{sn-jnl}
+\usepackage{graphicx,amsmath,amssymb,booktabs,tabularx,array,algorithm,algpseudocode,threeparttable,url}
+\setlength{\dbltextfloatsep}{14pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.13}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\raggedbottom
+\begin{document}
+
+\articletype{Research Article}
+\title[Carbon-aware routing under bursty demand]{Carbon-Aware Routing for Interactive LLM Inference Under Bursty Demand and Stale Carbon Signals}
+
+\author*[1]{\fnm{Muhammad Arbaz} \sur{Khan}}\email{marbazkhaan07@gmail.com}
+\author[1]{\fnm{Muhammad Taha} \sur{Ehtisham}}
+\affil[1]{\orgdiv{Department of Artificial Intelligence}, \orgname{National University of Computer and Emerging Sciences (FAST-NUCES)}, \orgaddress{\city{Islamabad}, \country{Pakistan}}}
+
+\abstract{Routing interactive large language model (LLM) traffic toward low-carbon power grids sounds appealing until a clean region runs out of free workers. Using a discrete-event trace simulator, we test how lightweight request-routing policies hold up when demand arrives in bursts and regional grid-emissions telemetry lags by up to three hours. Our evaluation replays 8,671 held-out requests from six chronological windows in Microsoft's May 2024 Azure LLM inference trace across 11 policies, four carbon-signal ages (0, 15, 60, and 180 minutes), three load multipliers, and three random seeds (396 runs total). A calibrated hybrid score with fixed carbon, latency, and queue weights of 0.5/0.3/0.2 plus a 7.4-second service-level filter cuts estimated compute operational CO$_2$e at low load to 0.0557 g per 1,000 output tokens versus 0.0855 g under latency-first routing, while run-level P95 shifts from 7.17 s to 7.30 s. Medium load narrows that emissions reduction to 0.0685 g versus 0.0860 g at nearly identical P95 (7.67 s vs.\ 7.65 s). High load breaks every policy: 77.1\% of requests miss the 7.4 s target and P95 climbs past 200 seconds. Queue awareness and feasibility filtering prevent tail blowups at moderate utilization, yet routing scores alone cannot manufacture missing cluster capacity. Reported emissions and latencies come from deterministic energy and service coefficients applied to public workload and grid series.}
+
+\keywords{large language model inference, carbon-aware routing, trace-driven simulation, stale telemetry, service-level objectives, operational emissions}
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+Grid carbon intensity swings sharply across regions and hours. Request routers sitting in front of geographically distributed LLM inference pools can exploit those regional gaps, yet every placement choice alters downstream queue depth and response latency. Sending bursts to a solar-heavy zone backfires quickly when its GPUs are saturated or its round-trip path adds tens of milliseconds.
+
+Prior schedulers already combine geographic placement with replica autoscaling, power capping, or KV-cache reuse. We ask a tighter operational question. How well do simple, stateless or queue-aware routing rules survive when interactive arrivals spike, carbon telemetry arrives late, and worker pools stay fixed?
+
+Three research questions guide our experiments. First (\textbf{RQ1}), how does an SLO-filtered carbon--latency--queue score compare against single-objective baselines on identical arrival windows? Second (\textbf{RQ2}), does carbon-signal lag between 0 and 180 minutes erode emissions savings or tail latency? Third (\textbf{RQ3}), which individual terms in the score keep tail latency bounded?
+
+We contribute a chronological trace-replay harness over shared windows and seeds, a 396-run factorial evaluation pairing Azure LLM traffic with 15-minute Electricity Maps series, and component ablations that pinpoint where capacity limits overtake policy design.
+
+\section{Related work}\label{sec:related}
+\subsection{Geographic carbon scheduling}
+Multi-region AI schedulers frequently co-optimize compute placement, network paths, power draw, and batch deadlines. Ding et al.\ schedule generative AI traffic jointly across compute, network, and power resources, whereas Zhang et al.\ train multi-agent reinforcement learning policies for multimodal placement across edge and cloud tiers \cite{ding2026,zhang2026}. Aguirre-Usandizaga et al.\ forecast short-horizon GPU power on HPC clusters, while Liu et al.\ (GCOS) cut operational carbon and cost by reusing cached models and datasets across data centers \cite{aguirre2026,gcos2026}. Numerical savings from those full-stack systems do not transfer directly to a fixed-capacity router because cluster sizing, cache migration, and power telemetry sit outside a pure request-forwarding layer.
+
+\subsection{LLM serving efficiency and SLOs}
+Cluster-level systems target hardware efficiency directly. DynamoLLM reconfigures GPU frequency, tensor parallelism, and instance counts to cut energy and operational emissions under latency targets \cite{dynamo2025}. TAPAS manages thermal and power throttling during cloud LLM placement \cite{tapas2025}. Closer to request-level routing, CAPS predicts prompt execution cost to steer requests across low-latency, low-carbon, and delay-tolerant pools, reporting lower carbon per generated token than round-robin scheduling \cite{caps2026}.
+
+\begin{table*}[t]
+\caption{Context from related LLM scheduling and serving studies. Reported metrics reflect each paper's own cluster, workload, and baseline setup.}\label{tab:related}
+\small\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}L{2.35cm}L{3.15cm}Y L{3.35cm}@{}}
+\toprule
+Study & Scope & Evidence reported in source & Boundary relative to our simulator\\
+\midrule
+Ding et al.\ \cite{ding2026} & Geographic GenAI scheduling across compute, network, and power & RAPID-Online reports 2.45\% lower carbon and zero SLA violations against Caspian. & Fixed three-region workers; no network-path or power-cap control.\\
+Zhang et al.\ \cite{zhang2026} & MAPPO placement for multimodal LLMs across edge and cloud & Reports 11.6--63.5\% carbon cuts against learned baselines. & Evaluates deterministic policies without RL or accuracy trade-offs.\\
+Aguirre-Usandizaga et al.\ \cite{aguirre2026} & Short-horizon GPU power forecasting on HPC nodes & Reports 7.97 W MAE at 30 s and 9.7 W at 1 min from hardware telemetry. & Uses fixed per-token energy coefficients without live power sensors.\\
+GCOS \cite{gcos2026} & Geo-distributed scheduling with model and data caching & Reports up to 90.3\% carbon and 92.6\% cost cuts via reuse. & Excludes model caching, migration, and storage state.\\
+DynamoLLM \cite{dynamo2025} & Dynamic GPU cluster sizing and frequency scaling & Reports 52\% energy and 38\% operational-carbon reductions within SLOs. & Routes requests across static worker pools only.\\
+CAPS \cite{caps2026} & Prompt-cost prediction with multi-pool SLO routing & Reports 26.8\% lower carbon per 1,000 output tokens vs.\ round robin. & Tests stale grid telemetry and overload cliffs on fixed pools.\\
+Present work & Trace-driven replay of 11 deterministic routing rules & Low-load constrained hybrid reaches 0.0557 g CO$_2$e/1k tokens at 7.30 s P95. & Scoped to replayed Azure arrivals and configured regional coefficients.\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Comparison boundary}
+Published schedulers evaluate distinct traces, regional grid mixes, power boundaries, and replica controllers. Running faithful reimplementations of full cluster orchestrators requires hardware hooks absent from a lightweight forwarding simulator. Table~\ref{tab:related} contrasts prior system boundaries against our controlled same-trace replay.
+
+\section{Methodology}\label{sec:method}
+\subsection{Router model and scoring rule}
+Incoming requests arrive at a stateless dispatcher fronting three modeled serving regions. Each arrival carries a timestamp, prompt token count $x_i$, and generated token count $y_i$, while the dispatcher observes regional queue state, round-trip time (RTT), per-token energy coefficients, and the latest available carbon-intensity reading.
+
+For request $i$ assigned to region $j$, modeled service time follows $S_{ij}=(a_jx_i+b_jy_i)z$, where $a_j$ and $b_j$ denote regional prefill and decode rates and $z$ draws from a narrow log-normal multiplier (log-space SD $0.04$). Compute energy is $E_{ij}=\gamma_jx_i/1000+\delta_jy_i/1000$, scaled by the direct operational grid carbon factor active at execution time. Cooling overhead, WAN transport energy, and embodied hardware carbon fall outside our accounting boundary.
+
+Before ranking destinations, our constrained hybrid filters out any region whose workers are full or whose predicted end-to-end latency exceeds a calibrated $7{,}400$~ms ceiling. Across surviving regions $j \in F$, the router minimizes
+\begin{equation}
+J_{ij}=0.5\,\widetilde{C}_{ij}+0.3\,\widetilde{L}_{ij}+0.2\,\widetilde{Q}_{j},
+\label{eq:score}
+\end{equation}
+where $\widetilde{C}$, $\widetilde{L}$, and $\widetilde{Q}$ are min--max normalized across candidate regions. Queue pressure $\widetilde{Q}_j$ blends busy-worker utilization with predicted wait divided by total turnaround, capped at $1$. Weights were chosen on calibration windows and frozen prior to held-out testing. Whenever $F$ is empty, the router falls back to the lowest-predicted-latency region and logs an explicit fallback event.
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.96\textwidth]{figures/architecture.png}
+\caption{Trace-driven replay pipeline. Chronological Azure LLM arrival windows and fixed random seeds feed identical request streams into all 11 routing policies alongside time-shifted Electricity Maps carbon series.}\label{fig:architecture}
+\end{figure*}
+
+\subsection{Evaluated policies and ablations}
+Eleven policies run against every workload cell. Baselines comprise round robin, latency first, queue first, raw carbon first, carbon first with the $7{,}400$~ms SLO filter, and an unconstrained weighted hybrid. Against our constrained hybrid, four single-factor ablations drop the carbon term, drop queue pressure, remove the latency feasibility filter, or replace token-specific energy with a flat per-request constant.
+
+\begin{algorithm}[t]
+\caption{Constrained-hybrid routing step}\label{alg:router}
+\begin{algorithmic}[1]
+\Require Token counts $x_i,y_i$; regional queues; carbon reading and staleness age
+\ForAll{regions $j$}
+  \State Predict service time, queue wait, total latency, energy, and CO$_2$e
+  \If{capacity available and predicted latency $\leq 7400$ ms}
+    \State Add $j$ to feasible set $F$
+  \EndIf
+\EndFor
+\If{$F$ is empty}
+  \State Route to minimum-latency fallback region; increment fallback counter
+\Else
+  \State Pick $j\in F$ minimizing $0.5\widetilde{C}_{ij}+0.3\widetilde{L}_{ij}+0.2\widetilde{Q}_{j}$
+\EndIf
+\State Dispatch request to region $j$ and update worker occupancy
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experimental setup}\label{sec:setup}
+\subsection{Workload trace and chronological split}
+Arrival traffic comes from Microsoft's public Azure LLM inference conversation dataset covering May 12--18, 2024 \cite{azuretrace,dynamo2025}. All $27{,}303{,}999$ rows passed timestamp and nonnegative token checks without dropping records. Timestamps were aligned to UTC while preserving original arrival order.
+
+Calibration uses May 12--15; held-out evaluation uses May 16--18. From each held-out day we extract two five-minute buckets: one matching the daily median request rate and one capturing the daily peak burst. Every replay episode runs a 60-second warmup to populate queues followed by 30 seconds of scored arrivals. Across the six held-out windows, $8{,}671$ scored requests execute identically under seeds $7$, $21$, and $42$.
+
+\subsection{Regional parameters and load levels}
+Three U.S.\ grid zones represent distinct latency-carbon profiles: \texttt{US-CAL-CISO}, \texttt{TEX-ERCO}, and \texttt{MIDA-PJM}. Fifteen-minute direct operational carbon intensity series for May 11--18, 2024 (including a three-hour lead-in for 180-minute lag tests) were pulled from Electricity Maps \cite{electricitymaps}. Because academic redistribution rules prohibit publishing raw Electricity Maps tables, our repository ships SHA-256 provenance manifests alongside synthetic demo traces.
+
+Configured RTTs are $38$, $66$, and $82$~ms with $4$, $4$, and $6$ workers across the three zones. Prefill rates are $0.045$, $0.050$, and $0.042$~ms per input token; decode rates are $17$, $19$, and $16$~ms per output token. Input energy rates are $0.000012$, $0.000011$, and $0.000013$~kWh per $1{,}000$ tokens, and output rates are $0.00018$, $0.00017$, and $0.00019$~kWh per $1{,}000$ tokens.
+
+Arrival-time scale factors of $0.05$, $0.10$, and $0.16$ correspond to roughly $40\%$, $80\%$, and $120\%$ of aggregate service capacity during calibration. Rounding the fastest no-queue calibration P95 ($7{,}331.958$~ms) upward yielded the fixed $7{,}400$~ms SLO threshold.
+
+\subsection{Metrics and bootstrap protocol}
+We track four core outcomes: compute operational CO$_2$e per $1{,}000$ generated tokens, end-to-end latency (RTT + queue wait + service), SLO violation percentage, and goodput within $7{,}400$~ms. Reported P95 figures average run-level P95 across seeds and staleness levels rather than pooling raw request latencies across differently loaded windows. Paired two-way cluster bootstrap confidence intervals resample seeds and windows jointly while keeping policy pairs aligned. Crossing $11$ policies, $4$ staleness ages, $3$ load levels, and $3$ seeds produces $396$ held-out runs.
+
+\begin{table*}[t]
+\caption{Simulation parameters locked prior to held-out replay.}\label{tab:setup}
+\small
+\begin{tabularx}{\textwidth}{@{}L{3.55cm}Y@{}}
+\toprule
+Design element & Configuration\\
+\midrule
+Workload trace & Microsoft Azure LLM inference conversation trace, May 12--18, 2024 ($27{,}303{,}999$ rows)\\
+Chronological split & Calibration: May 12--15 (8 windows); Held-out: May 16--18 (6 windows)\\
+Episode structure & 60 s queue-building warmup + 30 s scored window ($8{,}671$ held-out requests)\\
+Modeled grid zones & \texttt{US-CAL-CISO}, \texttt{TEX-ERCO}, \texttt{MIDA-PJM} (15-min operational carbon factors)\\
+Telemetry lag ages & 0, 15, 60, and 180 minutes\\
+Offered-load factors & 0.05 ($\approx 40\%$ capacity), 0.10 ($\approx 80\%$), and 0.16 ($\approx 120\%$)\\
+Design matrix & Seeds 7, 21, 42 $\times$ 11 policies $\times$ 4 lags $\times$ 3 loads = 396 runs\\
+Frozen score \& SLO & $7{,}400$ ms threshold; carbon/latency/queue weights = $0.5 / 0.3 / 0.2$\\
+Accounting boundary & Modeled inference compute energy and direct operational CO$_2$e\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{Results and analysis}\label{sec:results}
+\subsection{Load shifts the carbon--latency frontier}
+Offered load governs how much room any router has to chase cleaner electricity. Table~\ref{tab:main} contrasts the constrained hybrid against latency-first and SLO-filtered carbon-first routing. At low load ($0.05$), our constrained hybrid lowers estimated carbon intensity by $34.8\%$ relative to latency-first routing ($0.0557$ vs.\ $0.0855$~g/$1{,}000$ tokens) while adding $131$~ms to mean run-level P95 ($7.30$~s vs.\ $7.17$~s). Medium load ($0.10$) trims that carbon margin to $20.3\%$ ($0.0685$ vs.\ $0.0860$~g) with a $17$~ms P95 gap. Once arrivals hit overload ($0.16$), emissions differences shrink to $4.2\%$, P95 exceeds $200$~s, and $77.1\%$ of requests miss the $7.4$~s deadline. Overload crushes every policy.
+
+Pure carbon-first routing with the same SLO filter reaches even lower low-load emissions ($0.0399$~g/$1{,}000$ tokens) at a $4.57\%$ violation rate, though its P99 stretches to $14.19$~s (and $23.14$~s at medium load). Trading a slice of carbon savings for explicit queue and RTT penalties keeps the hybrid policy's P99 tighter ($10.93$~s low, $11.49$~s medium).
+
+\begin{table*}[t]
+\caption{Held-out performance averaged across four carbon-signal ages and three seeds.}\label{tab:main}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}L{1.25cm}L{3.2cm}Yrrr@{}}
+\toprule
+Load & Policy & CO$_2$e / 1k tokens (g) & P95 (s) & P99 (s) & SLO violations (\%)\\
+\midrule
+Low & Constrained hybrid & 0.0557 & 7.30 & 10.93 & 4.56\\
+Low & Latency first & 0.0855 & 7.17 & 11.00 & 4.62\\
+Low & Carbon first + SLO & 0.0399 & 7.35 & 14.19 & 4.57\\
+Medium & Constrained hybrid & 0.0685 & 7.67 & 11.49 & 5.53\\
+Medium & Latency first & 0.0860 & 7.65 & 11.42 & 5.54\\
+Medium & Carbon first + SLO & 0.0725 & 9.90 & 23.14 & 5.11\\
+High & Constrained hybrid & 0.0863 & 200.57 & 214.37 & 77.06\\
+High & Latency first & 0.0901 & 199.39 & 213.12 & 77.14\\
+High & Carbon first + SLO & 0.0836 & 322.67 & 697.64 & 8.33\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+One high-load anomaly stands out in Table~\ref{tab:main}: SLO-filtered carbon-first logs only $8.33\%$ violations despite a massive $322.67$~s P95 and $697.64$~s P99. Concentrating overflow onto a single queue sacrifices under one-tenth of traffic to multi-minute stalls while letting other regions clear fast requests. Reporting violation rates without tail percentiles would hide that failure completely.
+
+Paired cluster bootstrap resampling on fresh low-load runs puts constrained hybrid minus latency first at $-0.0304$~g CO$_2$e/$1{,}000$ tokens ($95\%$ CI $[-0.0355, -0.0258]$), $+142$~ms P95 ($95\%$ CI $[32, 263]$), and $-0.056$ percentage points in violations ($95\%$ CI $[-0.148, +0.011]$).
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.95\textwidth]{figures/pareto.png}
+\caption{Carbon--latency trade-off across offered loads (averaged over four signal ages and three seeds; note independent vertical axes per panel).}\label{fig:pareto}
+\end{figure*}
+
+\subsection{Sensitivity to stale carbon signals}
+Lagging grid telemetry up to three hours barely perturbs the constrained hybrid in our one-week replay. Low-load curves stay flat from $0$ to $180$~minutes. Under medium load, delaying observations from $0$ to $180$~minutes nudges emissions from $0.0678$ to $0.0705$~g/$1{,}000$ tokens and P95 from $7.65$ to $7.70$~s. High-load P95 hovers near $200.5$~s regardless of signal freshness. Regional emissions rankings between California, Texas, and PJM persist across multi-hour windows often enough that queue saturation dwarfs 15-to-180-minute telemetry lag.
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.95\textwidth]{figures/staleness.png}
+\caption{Constrained-hybrid emissions and P95 latency across carbon-signal ages from 0 to 180 minutes.}\label{fig:staleness}
+\end{figure*}
+
+\subsection{Component ablations}
+Stripping individual guardrails reveals what keeps latency stable. Table~\ref{tab:ablation} lists low-load ablations. Dropping the carbon term raises emissions from $0.0557$ to $0.0821$~g/$1{,}000$ tokens ($0.0862$ vs.\ $0.0685$~g at medium load) at unchanged P95, confirming the carbon weight actively steers placement.
+
+\begin{table*}[t]
+\caption{Low-load single-component ablations averaged over four signal ages and three seeds.}\label{tab:ablation}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}L{2.65cm}Y L{2.3cm}rr@{}}
+\toprule
+Policy variant & Removed or altered term & CO$_2$e / 1k tokens (g) & P95 (s) & Violations (\%)\\
+\midrule
+Constrained hybrid & Full policy (none removed) & 0.0557 & 7.30 & 4.56\\
+No carbon & Carbon score weight ($0.5 \to 0$) & 0.0821 & 7.23 & 4.71\\
+No queue & Queue-pressure term ($0.2 \to 0$) & 0.0253 & 873.80 & 78.09\\
+No latency guard & $7{,}400$ ms feasibility filter & 0.0448 & 351.70 & 29.17\\
+Uniform energy & Token-specific energy model & 0.0435 & 426.48 & 48.87\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Removing queue pressure collapses the system even at $40\%$ utilization: every burst piles into the cleanest zone, pushing P95 to $873.80$~s and violations to $78.09\%$. Disabling the $7{,}400$~ms feasibility filter drives P95 to $351.70$~s ($29.17\%$ violations), and ignoring per-request token lengths via uniform energy assumptions yields $426.48$~s P95 ($48.87\%$ violations). Both queue feedback and token-aware service estimation are essential whenever worker pools cannot autoscale instantaneously.
+
+\section{Contextual comparison with prior systems}\label{sec:comparison}
+Headlines across carbon-aware serving papers reflect different control knobs. CAPS cuts per-token carbon by $26.8\%$ against round-robin dispatch using prompt-cost prediction \cite{caps2026}, whereas GCOS achieves much steeper cuts by migrating model caches across regions \cite{gcos2026}. Our $34.8\%$ low-load drop measures a narrower gap against latency-first routing under static regional worker counts and configured token-energy rates. Direct numerical ranking across those systems would require replaying all schedulers on a unified physical GPU testbed.
+
+\section{Discussion and limitations}\label{sec:discussion}
+Lightweight hybrid routing captures meaningful operational-carbon reductions when cluster utilization sits between $40\%$ and $80\%$. Once traffic crosses aggregate worker capacity, queue dynamics dominate every routing weight. Capacity planning sets the hard boundary.
+
+Why did 180-minute carbon staleness matter so little here? Across our May 2024 windows, daytime solar troughs in \texttt{US-CAL-CISO} versus fossil-heavier intervals in \texttt{MIDA-PJM} and \texttt{TEX-ERCO} shifted slowly relative to 30-second traffic bursts. Regions with volatile wind ramps or finer five-minute marginal emissions signals could penalize stale telemetry more sharply.
+
+Six scope boundaries constrain interpretation:
+\begin{enumerate}
+\item Prefill/decode rates, energy coefficients, worker counts, and RTTs are configured scenario parameters rather than hardware power-meter traces.
+\item One May 2024 Azure trace week and six held-out burst/median windows do not span seasonal grid swings.
+\item Three modeled U.S.\ zones omit cross-continent WAN overhead and cooling PUE variation.
+\item Scored episodes last 30 seconds after a 60-second warmup, tying tail percentiles to short burst dynamics.
+\item Hybrid weights ($0.5/0.3/0.2$) were calibrated once rather than swept across continuous Pareto frontiers.
+\item Operational average grid factors differ from marginal emissions displaced on live power markets.
+\end{enumerate}
+
+\section{Conclusion}\label{sec:conclusion}
+Across 396 trace-driven replays of Azure LLM inference bursts, combining an SLO feasibility filter with carbon, latency, and queue-pressure weights cut modeled compute emissions by $34.8\%$ at low load and $20.3\%$ at medium load without breaking run-level P95 targets. Queue-pressure feedback and token-aware service estimates prevented multi-hundred-second stalls, whereas three-hour carbon telemetry lag caused minimal degradation. Under $120\%$ overload, every policy failed. Validating these trade-offs on live vLLM GPU endpoints across multi-month marginal-carbon feeds is our next step.
+
+\section*{Declarations}
+\noindent\textbf{Funding and competing interests.} No external funding supported this research, and the authors declare no competing interests.
+
+\noindent\textbf{Data and code availability.} Microsoft's Azure LLM Inference Trace 2024 is publicly available under CC-BY attribution \cite{azuretrace}. Simulator source code, configuration files, SHA-256 provenance manifests, synthetic demo traces, held-out summary CSVs, and figure scripts are archived openly at \url{https://github.com/arbazk07/llm-carbon-router-sim}. Raw Electricity Maps time series remain excluded per academic data-access terms.
+
+\noindent\textbf{Author contributions.} Muhammad Arbaz Khan and Muhammad Taha Ehtisham jointly designed the simulation methodology, executed the trace evaluations, analyzed the ablation outcomes, and wrote the manuscript.
+
+\noindent\textbf{Acknowledgements.} We thank Microsoft Azure Research for releasing the 2024 LLM inference trace and Electricity Maps for academic access to historical grid carbon intensity records.
+
+{\footnotesize\bibliography{references}}
+\end{document}
